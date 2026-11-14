@@ -1049,3 +1049,28 @@ func TestPodDeletionsLatencyObservedInSeconds(t *testing.T) {
 		t.Errorf("observed latency = %v seconds, want between %v and %v", observed, elapsed.Seconds(), elapsed.Seconds()+1)
 	}
 }
+
+func TestDeletePodHandlerPodNotFound(t *testing.T) {
+	fakeClientset := fake.NewSimpleClientset()
+	handler := deletePodHandler(fakeClientset, nil, "taint-eviction-controller")
+	if err := handler(context.Background(), time.Now(), NewWorkArgs("pod1", "default")); err != nil {
+		t.Errorf("expected no error for an already deleted pod, got %v", err)
+	}
+	if got := len(fakeClientset.Actions()); got != 1 {
+		t.Errorf("expected a single get without retries, got %d actions: %v", got, fakeClientset.Actions())
+	}
+}
+
+func TestDeletePodHandlerRecreatedPod(t *testing.T) {
+	pod := testutil.NewPod("pod1", "node1")
+	pod.UID = "new"
+	fakeClientset := fake.NewSimpleClientset(pod)
+	handler := deletePodHandler(fakeClientset, nil, "taint-eviction-controller")
+	args := &WorkArgs{Object: NamespacedObject{NamespacedName: types.NamespacedName{Namespace: pod.Namespace, Name: pod.Name}, UID: "old"}}
+	if err := handler(context.Background(), time.Now(), args); err != nil {
+		t.Errorf("expected no error for a recreated pod, got %v", err)
+	}
+	if got := len(fakeClientset.Actions()); got != 1 {
+		t.Errorf("expected a single get and no patch or delete, got %d actions: %v", got, fakeClientset.Actions())
+	}
+}
